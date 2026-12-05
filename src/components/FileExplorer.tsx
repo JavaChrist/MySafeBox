@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ArrowLeft, RefreshCw, Upload, FolderPlus, Download, Trash2,
   Search, Grid, List, ChevronRight, Home, CheckSquare, Square,
-  SortAsc, SortDesc, Eye, Pencil, FolderInput, Printer, FileDown, Link2
+  SortAsc, SortDesc, Eye, Pencil, FolderInput, Printer, FileDown, Link2,
+  MoreHorizontal, ChevronUp, type LucideIcon
 } from 'lucide-react';
 import type { AuthUser } from '../services/firebase-auth';
 import { APIService } from '../services/api';
@@ -26,6 +27,18 @@ interface PrintJob {
   error: string | null;
   /** Renseigné à la fin, lorsque des documents ont été laissés de côté. */
   skipped: PrintBundle['skipped'] | null;
+}
+
+interface SelectionAction {
+  label: string;
+  icon: LucideIcon;
+  run: () => void;
+  disabled?: boolean;
+}
+
+interface SelectionActionGroup {
+  label: string;
+  actions: SelectionAction[];
 }
 
 function todayStamp(): string {
@@ -104,6 +117,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
   const [zipJob, setZipJob] = useState<ZipJob | null>(null);
   const zipAbortRef = useRef<AbortController | null>(null);
   const [shareTarget, setShareTarget] = useState<{ paths: string[]; label: string } | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const printAbortRef = useRef<AbortController | null>(null);
 
@@ -140,6 +155,27 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
   useEffect(() => {
     loadFiles('');
   }, [loadFiles]);
+
+  const hasSelection = state.selectedFiles.length > 0;
+  useEffect(() => {
+    if (!hasSelection) setActionsOpen(false);
+  }, [hasSelection]);
+
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!actionsMenuRef.current?.contains(event.target as Node)) setActionsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActionsOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [actionsOpen]);
 
   // Navigation vers un dossier
   const navigateToFolder = useCallback((folderName: string) => {
@@ -706,6 +742,40 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
     });
   };
 
+  const selectionActionGroups: SelectionActionGroup[] = [
+    {
+      label: 'Document',
+      actions: [
+        singleSelection && !singleSelection.isdir
+          ? { label: 'Aperçu', icon: Eye, run: () => openPreview(singleSelection) }
+          : null,
+        singleSelection ? { label: 'Renommer', icon: Pencil, run: () => openRename(singleSelection) } : null,
+        singleSelection ? { label: 'Déplacer', icon: FolderInput, run: () => openMove(singleSelection) } : null
+      ].filter((action): action is SelectionAction => action !== null)
+    },
+    {
+      label: 'Envoyer',
+      actions: [
+        {
+          label: downloadAsZip ? 'Télécharger (ZIP)' : 'Télécharger',
+          icon: Download,
+          run: handleDownloadSelection,
+          disabled: downloadAsZip && zipJob !== null
+        },
+        { label: 'Partager par lien', icon: Link2, run: () => openShare(selectedItems) }
+      ]
+    },
+    {
+      label: 'Imprimer',
+      actions: hasSelectedFiles
+        ? [
+          { label: 'Imprimer', icon: Printer, run: () => printSelection('print'), disabled: printJob !== null },
+          { label: 'Enregistrer en PDF', icon: FileDown, run: () => printSelection('pdf'), disabled: printJob !== null }
+        ]
+        : []
+    }
+  ].filter((group) => group.actions.length > 0);
+
   const zipProgress = zipJob?.progress;
   const zipPercent = zipProgress && zipProgress.bytesTotal > 0
     ? Math.min(100, Math.round((zipProgress.bytesDone / zipProgress.bytesTotal) * 100))
@@ -1047,90 +1117,72 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
 
       {/* Footer avec actions sélection */}
       {state.selectedFiles.length > 0 && (
-        <div className="bg-gray-800 border-t border-gray-700 p-4 flex flex-wrap items-center gap-3">
-          <span className="text-gray-300">
-            {state.selectedFiles.length} élément(s) sélectionné(s)
+        <div className="bg-gray-800 border-t border-gray-700 px-4 py-3 flex flex-col items-center gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-3">
+          <span className="text-sm sm:text-base text-gray-300 min-w-0 truncate sm:justify-self-start">
+            {state.selectedFiles.length}{' '}
+            <span className="hidden sm:inline">{state.selectedFiles.length > 1 ? 'éléments ' : 'élément '}</span>
+            {state.selectedFiles.length > 1 ? 'sélectionnés' : 'sélectionné'}
           </span>
-          <div className="flex flex-wrap gap-2">
-            {singleSelection && !singleSelection.isdir && (
+          <div className="flex items-center gap-2 shrink-0">
+            <div ref={actionsMenuRef} className="relative">
               <button
                 type="button"
                 className="btn-secondary inline-flex items-center"
-                onClick={() => openPreview(singleSelection)}
+                aria-haspopup="menu"
+                aria-expanded={actionsOpen}
+                onClick={() => setActionsOpen((open) => !open)}
               >
-                <Eye className="w-4 h-4 mr-2" />
-                Aperçu
+                <MoreHorizontal className="w-4 h-4 mr-2" />
+                Actions
+                <ChevronUp
+                  className={`w-4 h-4 ml-2 text-gray-400 transition-transform ${actionsOpen ? '' : 'rotate-180'}`}
+                />
               </button>
-            )}
-            {singleSelection && (
-              <button
-                type="button"
-                className="btn-secondary inline-flex items-center"
-                onClick={() => openRename(singleSelection)}
-              >
-                <Pencil className="w-4 h-4 mr-2" />
-                Renommer
-              </button>
-            )}
-            {singleSelection && (
-              <button
-                type="button"
-                className="btn-secondary inline-flex items-center"
-                onClick={() => openMove(singleSelection)}
-              >
-                <FolderInput className="w-4 h-4 mr-2" />
-                Déplacer
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn-secondary inline-flex items-center disabled:opacity-50"
-              onClick={handleDownloadSelection}
-              disabled={selectedItems.length === 0 || (downloadAsZip && zipJob !== null)}
-            >
-              <Download className="w-4 h-4 mr-2" />
-              {downloadAsZip ? 'Télécharger (ZIP)' : 'Télécharger'}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary inline-flex items-center"
-              onClick={() => openShare(selectedItems)}
-              title="Créer un lien temporaire protégé par un code"
-            >
-              <Link2 className="w-4 h-4 mr-2" />
-              Partager
-            </button>
-            {hasSelectedFiles && (
-              <button
-                type="button"
-                className="btn-secondary inline-flex items-center disabled:opacity-50"
-                onClick={() => printSelection('print')}
-                disabled={printJob !== null}
-                title="Imprimer les PDF, images et textes sélectionnés en une fois"
-              >
-                <Printer className="w-4 h-4 mr-2" />
-                Imprimer
-              </button>
-            )}
-            {hasSelectedFiles && (
-              <button
-                type="button"
-                className="btn-secondary inline-flex items-center disabled:opacity-50"
-                onClick={() => printSelection('pdf')}
-                disabled={printJob !== null}
-                title="Regrouper les PDF, images et textes sélectionnés dans un seul PDF"
-              >
-                <FileDown className="w-4 h-4 mr-2" />
-                Enregistrer en PDF
-              </button>
-            )}
+              {actionsOpen && (
+                <div
+                  role="menu"
+                  className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-30 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-gray-700 bg-gray-800 py-1 shadow-xl"
+                >
+                  {selectionActionGroups.map((group, index) => (
+                    <div
+                      key={group.label}
+                      role="group"
+                      aria-label={group.label}
+                      className={index > 0 ? 'mt-1 border-t border-gray-700 pt-1' : ''}
+                    >
+                      <p className="px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-gray-500">
+                        {group.label}
+                      </p>
+                      {group.actions.map((action) => (
+                        <button
+                          key={action.label}
+                          type="button"
+                          role="menuitem"
+                          disabled={action.disabled}
+                          className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm text-gray-200 hover:bg-gray-700 disabled:opacity-50 disabled:hover:bg-transparent"
+                          onClick={() => {
+                            setActionsOpen(false);
+                            action.run();
+                          }}
+                        >
+                          <action.icon className="w-4 h-4 text-gray-400" />
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className="btn-secondary inline-flex items-center text-red-400 hover:text-red-300"
               onClick={openDeleteModal}
+              title="Supprimer la sélection"
+              aria-label="Supprimer la sélection"
             >
-              <Trash2 className="w-4 h-4 mr-2" />
-              Supprimer
+              <Trash2 className="w-4 h-4 sm:mr-2" />
+              <span className="hidden sm:inline">Supprimer</span>
             </button>
           </div>
         </div>
