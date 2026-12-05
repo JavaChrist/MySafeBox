@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LogOut, User as UserIcon } from 'lucide-react';
+import { Link2, LogOut, User as UserIcon } from 'lucide-react';
 import type { AuthUser } from '../services/firebase-auth';
 import { APIService } from '../services/api';
 import { ConnectionStatus } from './ConnectionStatus';
 import { FileExplorer } from './FileExplorer';
 import { InactivityWarning } from './InactivityWarning';
+import { SharesModal } from './SharesModal';
 import { useInactivityTimer } from '../utils/useInactivityTimer';
 interface DashboardProps {
   user: AuthUser;
@@ -15,6 +16,7 @@ interface DashboardProps {
 export const Dashboard: React.FC<DashboardProps> = ({ user, apiService, onLogout }) => {
   const [showInactivityWarning, setShowInactivityWarning] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(60);
+  const [showShares, setShowShares] = useState(false);
   const logoutRef = useRef(onLogout);
   logoutRef.current = onLogout;
 
@@ -88,6 +90,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, apiService, onLogout
 
               <div className="w-px h-4 sm:h-6 bg-gray-600" />
 
+              <button
+                onClick={() => setShowShares(true)}
+                className="flex items-center gap-1 sm:gap-2 p-2 sm:px-3 sm:py-2 text-gray-300 hover:text-white hover:bg-gray-700 rounded-md transition-colors"
+                title="Mes partages"
+              >
+                <Link2 className="w-4 h-4" />
+                <span className="hidden lg:block text-sm">Partages</span>
+              </button>
+
               {/* Déconnexion - Icon seule sur mobile */}
               <button
                 onClick={onLogout}
@@ -115,6 +126,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, apiService, onLogout
         onLogout={onLogout}
       />
 
+      {showShares && <SharesModal onClose={() => setShowShares(false)} />}
     </div>
   );
 };

@@ -79,6 +79,7 @@ function sanitizeCustomMetadata(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const result = {};
   for (const [key, item] of Object.entries(value)) {
+    if (key === 'firebaseStorageDownloadTokens') continue;
     if (!/^[\w-]{1,64}$/.test(key) || typeof item !== 'string' || item.length > 500) continue;
     result[key] = item;
   }

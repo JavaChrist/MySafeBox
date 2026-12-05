@@ -2,12 +2,13 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import type { Plugin } from 'vite'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { renameStorageObject } from './server/renameStorage.js'
 import { readStorageText } from './server/readStorageText.js'
 import { readStorageDocx } from './server/readStorageDocx.js'
 import { readStorageSheet } from './server/readStorageSheet.js'
+import { handleShareRequest } from './server/shares.js'
 
 function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -109,8 +110,12 @@ function versionPlugin(buildId: string): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
   const buildId = makeBuildId(command)
+  // Le serveur local (routes /api) lit les mêmes variables que les fonctions Vercel.
+  for (const [key, value] of Object.entries(loadEnv(mode, process.cwd(), ''))) {
+    process.env[key] ??= value
+  }
   return {
     define: {
       __BUILD_ID__: JSON.stringify(buildId)
@@ -121,7 +126,8 @@ export default defineConfig(({ command }) => {
       storageApiPlugin('/api/rename-storage', renameStorageObject, 'Impossible de renommer cet élément'),
       storageApiPlugin('/api/preview-text', readStorageText, 'Impossible d\'afficher ce fichier'),
       storageApiPlugin('/api/preview-docx', readStorageDocx, 'Impossible d\'afficher ce document'),
-      storageApiPlugin('/api/preview-sheet', readStorageSheet, 'Impossible d\'afficher ce classeur')
+      storageApiPlugin('/api/preview-sheet', readStorageSheet, 'Impossible d\'afficher ce classeur'),
+      storageApiPlugin('/api/share', handleShareRequest, 'Le partage a échoué')
     ],
     server: {
       host: '127.0.0.1',

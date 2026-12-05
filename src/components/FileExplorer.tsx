@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ArrowLeft, RefreshCw, Upload, FolderPlus, Download, Trash2,
   Search, Grid, List, ChevronRight, Home, CheckSquare, Square,
-  SortAsc, SortDesc, Eye, Pencil, FolderInput, Printer, FileDown
+  SortAsc, SortDesc, Eye, Pencil, FolderInput, Printer, FileDown, Link2
 } from 'lucide-react';
 import type { AuthUser } from '../services/firebase-auth';
 import { APIService } from '../services/api';
@@ -13,6 +13,7 @@ import {
   isMobilePrintTarget, printPdfInPage, PrintAbortedError, type PrintBundle, type PrintProgress
 } from '../services/printBundle';
 import { FilePreviewModal } from './FilePreviewModal';
+import { ShareModal } from './ShareModal';
 
 interface ZipJob {
   progress: ZipProgress | null;
@@ -102,6 +103,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
 
   const [zipJob, setZipJob] = useState<ZipJob | null>(null);
   const zipAbortRef = useRef<AbortController | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ paths: string[]; label: string } | null>(null);
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const printAbortRef = useRef<AbortController | null>(null);
 
@@ -695,6 +697,15 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
     void startPrintJob(mode, sortFiles(selectedItems, state.sortBy, state.sortOrder));
   };
 
+  const openShare = (items: FirebaseFileItem[]) => {
+    if (items.length === 0) return;
+    const base = currentPathRef.current.replace(/^\/+/, '');
+    setShareTarget({
+      paths: items.map((item) => (base ? `${base}/${item.name}` : item.name)),
+      label: items.length === 1 ? items[0].name : `${items.length} éléments sélectionnés`
+    });
+  };
+
   const zipProgress = zipJob?.progress;
   const zipPercent = zipProgress && zipProgress.bytesTotal > 0
     ? Math.min(100, Math.round((zipProgress.bytesDone / zipProgress.bytesTotal) * 100))
@@ -1080,6 +1091,15 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
               <Download className="w-4 h-4 mr-2" />
               {downloadAsZip ? 'Télécharger (ZIP)' : 'Télécharger'}
             </button>
+            <button
+              type="button"
+              className="btn-secondary inline-flex items-center"
+              onClick={() => openShare(selectedItems)}
+              title="Créer un lien temporaire protégé par un code"
+            >
+              <Link2 className="w-4 h-4 mr-2" />
+              Partager
+            </button>
             {hasSelectedFiles && (
               <button
                 type="button"
@@ -1148,6 +1168,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
             </div>
           </div>
         </div>
+      )}
+
+      {shareTarget && (
+        <ShareModal paths={shareTarget.paths} label={shareTarget.label} onClose={() => setShareTarget(null)} />
       )}
 
       {printJob && (

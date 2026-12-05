@@ -24,7 +24,7 @@ export const MAX_ZIP_BYTES = 1024 * 1024 * 1024;
 const METADATA_CONCURRENCY = 8;
 
 interface PlannedFile {
-  ref: StorageReference;
+  resolveUrl: () => Promise<string>;
   zipName: string;
   size: number;
   updated: Date;
@@ -82,7 +82,7 @@ async function streamFileInto(
   signal: AbortSignal,
   onBytes: (count: number) => void
 ): Promise<void> {
-  const url = await getDownloadURL(file.ref);
+  const url = await file.resolveUrl();
   let response: Response;
   try {
     response = await fetch(url, { signal });
@@ -143,8 +143,37 @@ export async function buildZip(
   const planned = await mapWithConcurrency(found, METADATA_CONCURRENCY, async (file): Promise<PlannedFile> => {
     throwIfAborted(signal);
     const metadata = await getMetadata(file.ref);
-    return { ...file, size: metadata.size || 0, updated: new Date(metadata.updated || metadata.timeCreated) };
+    return {
+      zipName: file.zipName,
+      resolveUrl: () => getDownloadURL(file.ref),
+      size: metadata.size || 0,
+      updated: new Date(metadata.updated || metadata.timeCreated)
+    };
   });
+  return await assembleZip(planned, emptyFolders, signal, onProgress);
+}
+
+/** ZIP de fichiers déjà accessibles par une adresse (page de partage). */
+export async function buildZipFromUrls(
+  files: Array<{ name: string; url: string; size: number }>,
+  signal: AbortSignal,
+  onProgress: (progress: ZipProgress) => void
+): Promise<Blob> {
+  const planned = files.map((file): PlannedFile => ({
+    zipName: file.name,
+    resolveUrl: async () => file.url,
+    size: file.size,
+    updated: new Date()
+  }));
+  return await assembleZip(planned, [], signal, onProgress);
+}
+
+async function assembleZip(
+  planned: PlannedFile[],
+  emptyFolders: string[],
+  signal: AbortSignal,
+  onProgress: (progress: ZipProgress) => void
+): Promise<Blob> {
   const bytesTotal = planned.reduce((sum, file) => sum + file.size, 0);
   if (bytesTotal > MAX_ZIP_BYTES) {
     throw new Error('La sélection dépasse 1 Go. Téléchargez-la en plusieurs fois.');

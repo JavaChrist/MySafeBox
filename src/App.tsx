@@ -4,6 +4,9 @@ import { Dashboard } from './components/Dashboard';
 import { firebaseAuthService, type AuthUser } from './services/firebase-auth';
 import { APIService } from './services/api';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { SharePage } from './components/SharePage';
+
+const shareMatch = window.location.pathname.match(/^\/partage\/([A-Za-z0-9_-]+)\/?$/);
 
 function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -63,7 +66,9 @@ function App() {
   };
 
   let screen;
-  if (isLoading) {
+  if (shareMatch) {
+    screen = <SharePage shareId={shareMatch[1]} />;
+  } else if (isLoading) {
     screen = (
       <div className="min-h-screen bg-gray-900 flex items-center justify-center">
         <div className="text-center">

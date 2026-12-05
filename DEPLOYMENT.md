@@ -36,6 +36,14 @@
 
    Si l’adresse du site change, il faut ajouter la nouvelle adresse à `storage.cors.json` et relancer la commande.
 
+   **Partage par lien temporaire.** Les liens de partage demandent trois éléments :
+   - **Une base Firestore,** qui sert de registre des partages. Dans la console Firebase : Firestore Database > Créer une base de données, en mode production. Les règles de `firestore.rules` interdisent tout accès depuis le navigateur ; seul le serveur lit et écrit.
+   - **Une clé de service :** Paramètres du projet > Comptes de service > Générer une nouvelle clé privée.
+     - **En local,** déposer le fichier JSON téléchargé à la racine du projet. Les fichiers `*firebase-adminsdk*.json` sont ignorés par git.
+     - **Sur Vercel,** coller tout le contenu du fichier dans la variable d’environnement `FIREBASE_SERVICE_ACCOUNT`.
+     - **Ce fichier donne un accès complet au projet :** il ne doit jamais être commité ni partagé.
+   - **Une variable `CRON_SECRET` sur Vercel :** une longue chaîne aléatoire. Vercel l’envoie à la tâche quotidienne `/api/share-cleanup` (déclarée dans `vercel.json`), qui coupe l’accès des partages expirés et efface ceux expirés depuis plus de 30 jours.
+
 4. **Récupérer la configuration**
    - Project Settings > General > Your apps > Web app
    - Copiez les valeurs de `firebaseConfig`
@@ -72,7 +80,11 @@ VITE_FIREBASE_APP_ID=your_app_id
    - Pour chaque environnement : Production, Preview, Development
 
 4. **Fonctions serveur**
-   - Le dossier `api/` contient quatre fonctions Vercel : `rename-storage` (renommage et déplacement), `preview-text` (aperçu des fichiers texte), `preview-docx` (aperçu Word) et `preview-sheet` (aperçu Excel).
+   - Le dossier `api/` contient six fonctions Vercel :
+     - `rename-storage` : renommage et déplacement.
+     - `preview-text`, `preview-docx` et `preview-sheet` : aperçus texte, Word et Excel.
+     - `share` : création, liste, révocation et ouverture des liens de partage.
+     - `share-cleanup` : tâche quotidienne de nettoyage des partages.
    - Elles sont nécessaires, car Firebase empêche le navigateur de lire directement le contenu d’un fichier stocké.
    - `vercel.json` renvoie toutes les adresses vers `index.html`, sauf celles qui commencent par `/api/`.
    - Après un déploiement, vérifiez qu’un renommage et l’aperçu d’un fichier texte fonctionnent sur le site en ligne.

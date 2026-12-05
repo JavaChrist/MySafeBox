@@ -32,6 +32,13 @@ Ces parcours sont branchés dans les écrans et appellent Firebase.
   - **Limite :** 300 Mo par sélection.
   - **Sur iPhone, iPad et Android :** le PDF s’ouvre dans un nouvel onglet, et on l’imprime depuis le menu Partager ou le lecteur PDF.
   - **CORS :** comme le ZIP, cette fonction demande le réglage CORS.
+- **Partage par lien temporaire.** Le bouton « Partager » de la barre du bas crée un lien `https://www.mysafebox.fr/partage/…` et un code d’accès de 6 caractères pour les fichiers et dossiers sélectionnés.
+  - **Durée :** le lien vaut 24 heures, 7 jours ou 30 jours.
+  - **Côté destinataire :** il ouvre le lien, saisit le code, puis télécharge les documents un par un ou tout en ZIP. Il n’a pas besoin de compte.
+  - **Accès limité :** le lien n’ouvre que les documents choisis. Il est bloqué après 10 codes incorrects.
+  - **« Partages »,** en haut de l’écran, liste les liens avec leur état, permet de recopier le lien et le code, et de révoquer un partage.
+  - **Coupure réelle de l’accès :** chaque partage reçoit son propre jeton d’accès aux fichiers. La révocation le supprime aussitôt ; à l’expiration, la tâche quotidienne le supprime dans les 24 heures. Un fichier renommé, déplacé ou supprimé n’est plus disponible par un lien créé avant.
+  - **Configuration :** une base Firestore et une clé de service, voir `DEPLOYMENT.md`.
 - **Suppression.** Un ou plusieurs éléments sélectionnés, après confirmation dans une fenêtre de l’application. Le message prévient que le contenu d’un dossier part avec lui.
 - **Téléphone.** L’interface s’adapte au petit écran. Un manifeste et ses icônes permettent de l’ajouter à l’écran d’accueil. En version construite pour la production, un service worker est enregistré.
 - **Mises à jour.** Chaque construction reçoit un numéro de version, inscrit dans `sw.js` et publié dans `/version.json`. L’application le vérifie à l’ouverture, au retour sur l’onglet, puis chaque minute. Quand un nouveau déploiement est en ligne, une fenêtre propose « Mettre à jour » ou « Plus tard », sur l’écran de connexion comme dans le coffre. La nouvelle version n’est activée qu’après un clic sur « Mettre à jour », suivi d’un rechargement de la page. « Plus tard » est mémorisé jusqu’à la fermeture de l’onglet ou jusqu’à la version suivante.
@@ -63,6 +70,8 @@ Firebase empêche le navigateur de lire directement le contenu d’un fichier d�
 | `/api/preview-text` | Lit un fichier texte pour l’aperçu | Serveur Vite (`vite.config.ts`) | Fonction Vercel `api/preview-text.js` |
 | `/api/preview-docx` | Renvoie un document Word, affiché ensuite dans le navigateur par `docx-preview` | Serveur Vite (`vite.config.ts`) | Fonction Vercel `api/preview-docx.js` |
 | `/api/preview-sheet` | Lit un classeur Excel avec `exceljs` et renvoie le contenu des feuilles | Serveur Vite (`vite.config.ts`) | Fonction Vercel `api/preview-sheet.js` |
+| `/api/share` | Crée, liste, révoque et ouvre les liens de partage (Firebase Admin) | Serveur Vite (`vite.config.ts`) | Fonction Vercel `api/share.js` |
+| `/api/share-cleanup` | Coupe chaque jour l’accès des partages expirés | Non utilisé | Fonction Vercel `api/share-cleanup.js` (tâche planifiée) |
 
 Aucun service extérieur n’intervient dans l’aperçu des documents Office. La limite de 4 Mo pour Word vient de la taille maximale d’une réponse de fonction Vercel.
 
