@@ -22,7 +22,8 @@ Ces parcours sont branchés dans les écrans et appellent Firebase.
 - **Affichage.** Grille ou liste. En liste, tri par nom, taille ou date, et boutons Aperçu, Renommer, Déplacer, Télécharger et Supprimer sur chaque ligne. Les dossiers apparaissent avant les fichiers.
 - **Envoi.** Sélection d’un ou plusieurs fichiers, y compris via le sélecteur de fichiers d’Android Chrome lorsque le navigateur le propose. La barre de progression suit le transfert réel. Un fichier de plus de 100 Mo est refusé, et la raison d’un échec s’affiche à l’écran.
 - **Dossiers.** Création d’un dossier après saisie de son nom, dans une fenêtre de l’application.
-- **Téléchargement.** Depuis l’aperçu, depuis la ligne d’un fichier en vue liste, ou depuis la barre du bas pour un seul fichier sélectionné.
+- **Téléchargement.** Un fichier se télécharge depuis l’aperçu, depuis sa ligne en vue liste, ou depuis la barre du bas.
+- **Téléchargement groupé (ZIP).** Plusieurs éléments sélectionnés, ou un dossier, partent dans un seul fichier ZIP. Le bouton « Télécharger (ZIP) » de la barre du bas s’en charge, ainsi que le bouton Télécharger de la ligne d’un dossier. Les dossiers sont inclus avec tous leurs sous-dossiers ; les dossiers vides apparaissent aussi dans l’archive. Le ZIP s’appelle `nom-du-dossier.zip` pour un seul dossier, et `MySafeBox-AAAA-MM-JJ.zip` sinon. Il est assemblé dans le navigateur avec `fflate`, sans passer par le serveur. Une fenêtre affiche la progression et propose « Annuler ». La sélection est limitée à 1 Go, car l’archive est construite en mémoire avant d’être enregistrée. Cette fonction demande le réglage CORS du stockage décrit dans `DEPLOYMENT.md`.
 - **Suppression.** Un ou plusieurs éléments sélectionnés, après confirmation dans une fenêtre de l’application. Le message prévient que le contenu d’un dossier part avec lui.
 - **Téléphone.** L’interface s’adapte au petit écran. Un manifeste et ses icônes permettent de l’ajouter à l’écran d’accueil. En version construite pour la production, un service worker est enregistré.
 - **Mises à jour.** Chaque construction reçoit un numéro de version, inscrit dans `sw.js` et publié dans `/version.json`. L’application le vérifie à l’ouverture, au retour sur l’onglet, puis chaque minute. Quand un nouveau déploiement est en ligne, une fenêtre propose « Mettre à jour » ou « Plus tard », sur l’écran de connexion comme dans le coffre. La nouvelle version n’est activée qu’après un clic sur « Mettre à jour », suivi d’un rechargement de la page. « Plus tard » est mémorisé jusqu’à la fermeture de l’onglet ou jusqu’à la version suivante.
@@ -30,7 +31,6 @@ Ces parcours sont branchés dans les écrans et appellent Firebase.
 
 ### Partielles
 
-- **Téléchargement groupé.** Le bouton est disponible seulement lorsqu’un seul fichier est sélectionné.
 - **Suppression des dossiers.** Le service distingue un fichier d’un dossier selon la présence d’un point dans le nom. Un fichier sans extension peut donc être traité comme un dossier, et l’inverse est possible. Le parcours des sous-dossiers imbriqués s’arrête à un niveau supplémentaire.
 - **Échecs de création et de suppression.** La création d’un dossier et la suppression signalent seulement un échec, sans en donner la raison.
 - **Renommage et déplacement de gros contenus.** L’opération recopie chaque fichier puis retire l’original. Un dossier volumineux peut prendre du temps, et chaque fichier est limité à 100 Mo.

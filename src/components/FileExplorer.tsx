@@ -8,7 +8,20 @@ import type { AuthUser } from '../services/firebase-auth';
 import { APIService } from '../services/api';
 import type { FirebaseFileItem } from '../services/filestation-api';
 import { getFileIcon, formatFileSize, formatDate, sortFiles, validateEntryName } from '../utils/fileHelpers';
+import { ZipAbortedError, type ZipProgress } from '../services/zipDownload';
 import { FilePreviewModal } from './FilePreviewModal';
+
+interface ZipJob {
+  progress: ZipProgress | null;
+  error: string | null;
+}
+
+function zipFileName(items: FirebaseFileItem[]): string {
+  if (items.length === 1) return `${items[0].name}.zip`;
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `MySafeBox-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.zip`;
+}
 
 interface FileExplorerProps {
   apiService: APIService;
@@ -71,6 +84,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
     isMoving: false,
     moveLoading: false
   });
+
+  const [zipJob, setZipJob] = useState<ZipJob | null>(null);
+  const zipAbortRef = useRef<AbortController | null>(null);
 
   // Ref pour éviter les dépendances cycliques
   const currentPathRef = useRef(state.currentPath);
@@ -491,6 +507,65 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
     }
   };
 
+  // Télécharger plusieurs éléments (ou un dossier) dans un ZIP
+  const startZipDownload = async (items: FirebaseFileItem[]) => {
+    if (items.length === 0 || zipAbortRef.current) return;
+    const base = currentPathRef.current.replace(/^\/+/, '');
+    const entries = items.map((item) => ({
+      path: base ? `${base}/${item.name}` : item.name,
+      isDirectory: Boolean(item.isdir)
+    }));
+    const controller = new AbortController();
+    zipAbortRef.current = controller;
+    setZipJob({ progress: null, error: null });
+
+    let lastReport = 0;
+    let lastFilesDone = -1;
+    let lastPhase = '';
+    const onProgress = (progress: ZipProgress) => {
+      const now = performance.now();
+      const milestone = progress.filesDone !== lastFilesDone || progress.phase !== lastPhase;
+      if (!milestone && now - lastReport < 150) return;
+      lastReport = now;
+      lastFilesDone = progress.filesDone;
+      lastPhase = progress.phase;
+      setZipJob((job) => (job ? { ...job, progress } : job));
+    };
+
+    try {
+      await apiService.downloadAsZip(entries, zipFileName(items), controller.signal, onProgress);
+      if (zipAbortRef.current === controller) setZipJob(null);
+    } catch (error) {
+      if (error instanceof ZipAbortedError || controller.signal.aborted) return;
+      console.error('Zip download error:', error);
+      setZipJob({
+        progress: null,
+        error: error instanceof Error ? error.message : 'Impossible de préparer le téléchargement'
+      });
+    } finally {
+      if (zipAbortRef.current === controller) zipAbortRef.current = null;
+    }
+  };
+
+  const closeZipJob = useCallback(() => {
+    zipAbortRef.current?.abort();
+    zipAbortRef.current = null;
+    setZipJob(null);
+  }, []);
+
+  useEffect(() => () => zipAbortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (!zipJob) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeZipJob();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zipJob, closeZipJob]);
+
   // Tri
   const handleSort = (newSortBy: typeof state.sortBy) => {
     setState(prev => ({
@@ -519,6 +594,20 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
   const breadcrumbParts = state.currentPath === '' ? [] : state.currentPath.split('/').filter(p => p);
   const selectedItems = state.files.filter((file) => state.selectedFiles.includes(file.name));
   const singleSelection = selectedItems.length === 1 ? selectedItems[0] : null;
+  const downloadAsZip = selectedItems.length > 1 || Boolean(singleSelection?.isdir);
+
+  const handleDownloadSelection = () => {
+    if (singleSelection && !singleSelection.isdir) {
+      handleDownload(singleSelection);
+    } else {
+      void startZipDownload(selectedItems);
+    }
+  };
+
+  const zipProgress = zipJob?.progress;
+  const zipPercent = zipProgress && zipProgress.bytesTotal > 0
+    ? Math.min(100, Math.round((zipProgress.bytesDone / zipProgress.bytesTotal) * 100))
+    : 0;
 
   return (
     <div className="h-full flex flex-col bg-gray-900">
@@ -815,18 +904,21 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
                         >
                           <FolderInput className="w-4 h-4" />
                         </button>
-                        {!file.isdir && (
-                          <button
-                            className="p-1 text-gray-400 hover:text-white rounded"
-                            title="Télécharger"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                        <button
+                          className="p-1 text-gray-400 hover:text-white rounded disabled:opacity-50"
+                          title={file.isdir ? 'Télécharger le dossier (ZIP)' : 'Télécharger'}
+                          disabled={file.isdir && zipJob !== null}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (file.isdir) {
+                              void startZipDownload([file]);
+                            } else {
                               handleDownload(file);
-                            }}
-                          >
-                            <Download className="w-4 h-4" />
-                          </button>
-                        )}
+                            }
+                          }}
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
                         <button
                           className="p-1 text-gray-400 hover:text-red-400 rounded"
                           title="Supprimer"
@@ -891,13 +983,11 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
             <button
               type="button"
               className="btn-secondary inline-flex items-center disabled:opacity-50"
-              onClick={() => {
-                if (singleSelection && !singleSelection.isdir) handleDownload(singleSelection);
-              }}
-              disabled={!singleSelection || Boolean(singleSelection.isdir)}
+              onClick={handleDownloadSelection}
+              disabled={selectedItems.length === 0 || (downloadAsZip && zipJob !== null)}
             >
               <Download className="w-4 h-4 mr-2" />
-              Télécharger
+              {downloadAsZip ? 'Télécharger (ZIP)' : 'Télécharger'}
             </button>
             <button
               type="button"
@@ -907,6 +997,40 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
               <Trash2 className="w-4 h-4 mr-2" />
               Supprimer
             </button>
+          </div>
+        </div>
+      )}
+
+      {zipJob && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="zip-title" className="card max-w-md w-full">
+            <h3 id="zip-title" className="text-lg font-semibold text-white mb-2">
+              {zipJob.error ? 'Téléchargement impossible' : 'Préparation du ZIP'}
+            </h3>
+            {zipJob.error ? (
+              <p className="text-sm text-red-400 mb-6">{zipJob.error}</p>
+            ) : (
+              <div className="mb-6">
+                <p className="text-sm text-gray-300 mb-3">
+                  {!zipProgress || zipProgress.phase === 'listing'
+                    ? 'Inventaire des fichiers...'
+                    : zipProgress.phase === 'saving'
+                      ? 'Enregistrement du fichier ZIP...'
+                      : `${zipProgress.filesDone} / ${zipProgress.filesTotal} fichier(s) · ${zipProgress.bytesDone > 0 ? formatFileSize(zipProgress.bytesDone) : '0 B'} sur ${formatFileSize(zipProgress.bytesTotal)}`}
+                </p>
+                <div className="h-2 w-full bg-gray-700 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 transition-[width] duration-200"
+                    style={{ width: `${zipProgress?.phase === 'saving' ? 100 : zipPercent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button type="button" className="btn-secondary" onClick={closeZipJob}>
+                {zipJob.error ? 'Fermer' : 'Annuler'}
+              </button>
+            </div>
           </div>
         </div>
       )}

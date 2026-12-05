@@ -1,5 +1,6 @@
 import { FirebaseStorageService, type FirebaseFileItem, type SheetPreview } from './filestation-api';
 import type { AuthUser } from './firebase-auth';
+import type { ZipProgress } from './zipDownload';
 
 export class APIService {
   private storageService: FirebaseStorageService;
@@ -32,6 +33,16 @@ export class APIService {
   // Télécharger un fichier
   async downloadFile(path: string, filename: string): Promise<void> {
     return await this.storageService.downloadFile(path, filename);
+  }
+
+  // Télécharger plusieurs éléments dans un seul ZIP
+  async downloadAsZip(
+    items: Array<{ path: string; isDirectory: boolean }>,
+    zipName: string,
+    signal: AbortSignal,
+    onProgress: (progress: ZipProgress) => void
+  ): Promise<void> {
+    return await this.storageService.downloadAsZip(items, zipName, signal, onProgress);
   }
 
   // Supprimer des fichiers

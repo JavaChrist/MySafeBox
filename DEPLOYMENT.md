@@ -25,6 +25,17 @@
 
    On peut aussi coller le contenu de `storage.rules` dans la console : Storage > Règles.
 
+   **CORS du stockage (téléchargement groupé en ZIP).** Pour assembler un ZIP, le navigateur doit lire lui-même le contenu des fichiers. Le bucket doit donc autoriser les adresses du site, listées dans `storage.cors.json`. Ce réglage ne rend aucun fichier public : chaque lecture exige toujours le lien secret du fichier, et les règles ci-dessus s’appliquent. Il se fait une seule fois, dans Cloud Shell (console Google Cloud, bouton « Activer Cloud Shell »), avec un compte qui a accès au projet :
+
+   ```bash
+   cat > cors.json <<'EOF'
+   [{"origin":["https://www.mysafebox.fr","https://mysafebox.fr","http://127.0.0.1:5173","http://localhost:5173"],"method":["GET"],"responseHeader":["Content-Type","Content-Length"],"maxAgeSeconds":3600}]
+   EOF
+   gcloud storage buckets update gs://<identifiant-du-projet>.firebasestorage.app --cors-file=cors.json
+   ```
+
+   Si l’adresse du site change, il faut ajouter la nouvelle adresse à `storage.cors.json` et relancer la commande.
+
 4. **Récupérer la configuration**
    - Project Settings > General > Your apps > Web app
    - Copiez les valeurs de `firebaseConfig`

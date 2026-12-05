@@ -14,6 +14,11 @@ import { auth, storage } from '../config/firebase';
 import type { FileItem } from '../types';
 import { CONFIG } from '../config/environment';
 import { validateEntryName } from '../utils/fileHelpers';
+import { buildZip, saveBlob, ZipAbortedError, type ZipProgress, type ZipSelection } from './zipDownload';
+
+function throwIfZipAborted(signal: AbortSignal) {
+  if (signal.aborted) throw new ZipAbortedError();
+}
 
 export interface SheetPreview {
   sheets: Array<{ name: string; rows: string[][] }>;
@@ -369,6 +374,26 @@ export class FirebaseStorageService {
       console.error('Erreur téléchargement:', error);
       throw new Error('Impossible de télécharger le fichier');
     }
+  }
+
+  // Télécharger plusieurs éléments (fichiers et dossiers) dans un seul ZIP
+  async downloadAsZip(
+    items: Array<{ path: string; isDirectory: boolean }>,
+    zipName: string,
+    signal: AbortSignal,
+    onProgress: (progress: ZipProgress) => void
+  ): Promise<void> {
+    const selection: ZipSelection[] = items.map((item) => {
+      const cleanPath = item.path.replace(/^\/+/, '').replace(/\/+$/, '');
+      return {
+        storagePath: this.getUserPath(cleanPath),
+        name: cleanPath.split('/').pop() || cleanPath,
+        isDirectory: item.isDirectory
+      };
+    });
+    const blob = await buildZip(selection, signal, onProgress);
+    throwIfZipAborted(signal);
+    saveBlob(blob, zipName);
   }
 
   // Obtenir l'URL de téléchargement direct
