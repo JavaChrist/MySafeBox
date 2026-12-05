@@ -2,13 +2,16 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ArrowLeft, RefreshCw, Upload, FolderPlus, Download, Trash2,
   Search, Grid, List, ChevronRight, Home, CheckSquare, Square,
-  SortAsc, SortDesc, Eye, Pencil, FolderInput
+  SortAsc, SortDesc, Eye, Pencil, FolderInput, Printer, FileDown
 } from 'lucide-react';
 import type { AuthUser } from '../services/firebase-auth';
 import { APIService } from '../services/api';
 import type { FirebaseFileItem } from '../services/filestation-api';
 import { getFileIcon, formatFileSize, formatDate, sortFiles, validateEntryName } from '../utils/fileHelpers';
-import { ZipAbortedError, type ZipProgress } from '../services/zipDownload';
+import { saveBlob, ZipAbortedError, type ZipProgress } from '../services/zipDownload';
+import {
+  isMobilePrintTarget, printPdfInPage, PrintAbortedError, type PrintBundle, type PrintProgress
+} from '../services/printBundle';
 import { FilePreviewModal } from './FilePreviewModal';
 
 interface ZipJob {
@@ -16,11 +19,23 @@ interface ZipJob {
   error: string | null;
 }
 
-function zipFileName(items: FirebaseFileItem[]): string {
-  if (items.length === 1) return `${items[0].name}.zip`;
+interface PrintJob {
+  mode: 'print' | 'pdf';
+  progress: PrintProgress | null;
+  error: string | null;
+  /** Renseigné à la fin, lorsque des documents ont été laissés de côté. */
+  skipped: PrintBundle['skipped'] | null;
+}
+
+function todayStamp(): string {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, '0');
-  return `MySafeBox-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.zip`;
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function zipFileName(items: FirebaseFileItem[]): string {
+  if (items.length === 1) return `${items[0].name}.zip`;
+  return `MySafeBox-${todayStamp()}.zip`;
 }
 
 interface FileExplorerProps {
@@ -87,6 +102,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
 
   const [zipJob, setZipJob] = useState<ZipJob | null>(null);
   const zipAbortRef = useRef<AbortController | null>(null);
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null);
+  const printAbortRef = useRef<AbortController | null>(null);
 
   // Ref pour éviter les dépendances cycliques
   const currentPathRef = useRef(state.currentPath);
@@ -566,6 +583,75 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [zipJob, closeZipJob]);
 
+  // Regrouper les documents sélectionnés dans un PDF, puis l'imprimer ou l'enregistrer
+  const startPrintJob = async (mode: PrintJob['mode'], items: FirebaseFileItem[]) => {
+    if (printAbortRef.current) return;
+    const files = items.filter((item) => !item.isdir);
+    const folderSkips = items
+      .filter((item) => item.isdir)
+      .map((item) => ({ name: item.name, reason: 'les dossiers ne sont pas imprimés, ouvrez-les pour choisir les documents' }));
+    if (files.length === 0) return;
+
+    // Sur téléphone, l'onglet doit s'ouvrir pendant le clic, sinon le navigateur le bloque.
+    const tab = mode === 'print' && isMobilePrintTarget() ? window.open('', '_blank') : null;
+
+    const base = currentPathRef.current.replace(/^\/+/, '');
+    const controller = new AbortController();
+    printAbortRef.current = controller;
+    setPrintJob({ mode, progress: null, error: null, skipped: null });
+
+    try {
+      const bundle = await apiService.buildPrintBundle(
+        files.map((file) => ({ path: base ? `${base}/${file.name}` : file.name, name: file.name })),
+        controller.signal,
+        (progress) => setPrintJob((job) => (job ? { ...job, progress } : job))
+      );
+      if (controller.signal.aborted) throw new PrintAbortedError();
+
+      if (mode === 'pdf') {
+        saveBlob(bundle.pdf, `MySafeBox-documents-${todayStamp()}.pdf`);
+      } else if (tab) {
+        tab.location.href = URL.createObjectURL(bundle.pdf);
+      } else {
+        printPdfInPage(bundle.pdf);
+      }
+
+      const skipped = [...folderSkips, ...bundle.skipped];
+      setPrintJob(skipped.length > 0 ? { mode, progress: null, error: null, skipped } : null);
+    } catch (error) {
+      tab?.close();
+      if (error instanceof PrintAbortedError || controller.signal.aborted) return;
+      console.error('Print bundle error:', error);
+      setPrintJob({
+        mode,
+        progress: null,
+        error: error instanceof Error ? error.message : 'Impossible de préparer les documents',
+        skipped: null
+      });
+    } finally {
+      if (printAbortRef.current === controller) printAbortRef.current = null;
+    }
+  };
+
+  const closePrintJob = useCallback(() => {
+    printAbortRef.current?.abort();
+    printAbortRef.current = null;
+    setPrintJob(null);
+  }, []);
+
+  useEffect(() => () => printAbortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (!printJob) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closePrintJob();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [printJob, closePrintJob]);
+
   // Tri
   const handleSort = (newSortBy: typeof state.sortBy) => {
     setState(prev => ({
@@ -602,6 +688,11 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
     } else {
       void startZipDownload(selectedItems);
     }
+  };
+
+  const hasSelectedFiles = selectedItems.some((item) => !item.isdir);
+  const printSelection = (mode: PrintJob['mode']) => {
+    void startPrintJob(mode, sortFiles(selectedItems, state.sortBy, state.sortOrder));
   };
 
   const zipProgress = zipJob?.progress;
@@ -989,6 +1080,30 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
               <Download className="w-4 h-4 mr-2" />
               {downloadAsZip ? 'Télécharger (ZIP)' : 'Télécharger'}
             </button>
+            {hasSelectedFiles && (
+              <button
+                type="button"
+                className="btn-secondary inline-flex items-center disabled:opacity-50"
+                onClick={() => printSelection('print')}
+                disabled={printJob !== null}
+                title="Imprimer les PDF, images et textes sélectionnés en une fois"
+              >
+                <Printer className="w-4 h-4 mr-2" />
+                Imprimer
+              </button>
+            )}
+            {hasSelectedFiles && (
+              <button
+                type="button"
+                className="btn-secondary inline-flex items-center disabled:opacity-50"
+                onClick={() => printSelection('pdf')}
+                disabled={printJob !== null}
+                title="Regrouper les PDF, images et textes sélectionnés dans un seul PDF"
+              >
+                <FileDown className="w-4 h-4 mr-2" />
+                Enregistrer en PDF
+              </button>
+            )}
             <button
               type="button"
               className="btn-secondary inline-flex items-center text-red-400 hover:text-red-300"
@@ -1029,6 +1144,61 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({ apiService, user }) 
             <div className="flex justify-end">
               <button type="button" className="btn-secondary" onClick={closeZipJob}>
                 {zipJob.error ? 'Fermer' : 'Annuler'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {printJob && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="print-title" className="card max-w-md w-full">
+            <h3 id="print-title" className="text-lg font-semibold text-white mb-2">
+              {printJob.error
+                ? (printJob.mode === 'print' ? 'Impression impossible' : 'Enregistrement impossible')
+                : printJob.skipped
+                  ? 'Documents non inclus'
+                  : printJob.mode === 'print' ? 'Préparation de l\'impression' : 'Préparation du PDF'}
+            </h3>
+            {printJob.error ? (
+              <p className="text-sm text-red-400 mb-6">{printJob.error}</p>
+            ) : printJob.skipped ? (
+              <div className="mb-6">
+                <p className="text-sm text-gray-300 mb-3">
+                  {printJob.mode === 'print'
+                    ? 'Les autres documents ont été envoyés à l\'impression. Ceux-ci ont été laissés de côté :'
+                    : 'Le PDF a été enregistré. Ces documents n\'y figurent pas :'}
+                </p>
+                <ul className="text-sm text-gray-400 space-y-1 max-h-48 overflow-auto">
+                  {printJob.skipped.map((item) => (
+                    <li key={item.name} className="break-words">
+                      <span className="text-gray-200">{item.name}</span> : {item.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <div className="mb-6">
+                <p className="text-sm text-gray-300 mb-3">
+                  {printJob.progress
+                    ? `${printJob.progress.done} / ${printJob.progress.total} document(s)`
+                    : 'Lecture des documents...'}
+                </p>
+                <div className="h-2 w-full bg-gray-700 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 transition-[width] duration-200"
+                    style={{
+                      width: `${printJob.progress && printJob.progress.total > 0
+                        ? Math.round((printJob.progress.done / printJob.progress.total) * 100)
+                        : 0}%`
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button type="button" className="btn-secondary" onClick={closePrintJob}>
+                {printJob.error || printJob.skipped ? 'Fermer' : 'Annuler'}
               </button>
             </div>
           </div>

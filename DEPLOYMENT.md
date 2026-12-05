@@ -25,7 +25,7 @@
 
    On peut aussi coller le contenu de `storage.rules` dans la console : Storage > Règles.
 
-   **CORS du stockage (téléchargement groupé en ZIP).** Pour assembler un ZIP, le navigateur doit lire lui-même le contenu des fichiers. Le bucket doit donc autoriser les adresses du site, listées dans `storage.cors.json`. Ce réglage ne rend aucun fichier public : chaque lecture exige toujours le lien secret du fichier, et les règles ci-dessus s’appliquent. Il se fait une seule fois, dans Cloud Shell (console Google Cloud, bouton « Activer Cloud Shell »), avec un compte qui a accès au projet :
+   **CORS du stockage (téléchargement en ZIP, impression groupée).** Pour assembler un ZIP ou un PDF regroupé, le navigateur doit lire lui-même le contenu des fichiers. Le bucket doit donc autoriser les adresses du site, listées dans `storage.cors.json`. Ce réglage ne rend aucun fichier public : chaque lecture exige toujours le lien secret du fichier, et les règles ci-dessus s’appliquent. Il se fait une seule fois, dans Cloud Shell (console Google Cloud, bouton « Activer Cloud Shell »), avec un compte qui a accès au projet :
 
    ```bash
    cat > cors.json <<'EOF'

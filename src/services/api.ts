@@ -1,6 +1,7 @@
 import { FirebaseStorageService, type FirebaseFileItem, type SheetPreview } from './filestation-api';
 import type { AuthUser } from './firebase-auth';
 import type { ZipProgress } from './zipDownload';
+import type { PrintBundle, PrintProgress } from './printBundle';
 
 export class APIService {
   private storageService: FirebaseStorageService;
@@ -43,6 +44,15 @@ export class APIService {
     onProgress: (progress: ZipProgress) => void
   ): Promise<void> {
     return await this.storageService.downloadAsZip(items, zipName, signal, onProgress);
+  }
+
+  // Regrouper plusieurs documents dans un seul PDF (impression ou enregistrement)
+  async buildPrintBundle(
+    items: Array<{ path: string; name: string }>,
+    signal: AbortSignal,
+    onProgress: (progress: PrintProgress) => void
+  ): Promise<PrintBundle> {
+    return await this.storageService.buildPrintBundle(items, signal, onProgress);
   }
 
   // Supprimer des fichiers

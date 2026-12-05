@@ -15,6 +15,7 @@ import type { FileItem } from '../types';
 import { CONFIG } from '../config/environment';
 import { validateEntryName } from '../utils/fileHelpers';
 import { buildZip, saveBlob, ZipAbortedError, type ZipProgress, type ZipSelection } from './zipDownload';
+import { buildPrintBundle, type PrintBundle, type PrintProgress, type PrintSelection } from './printBundle';
 
 function throwIfZipAborted(signal: AbortSignal) {
   if (signal.aborted) throw new ZipAbortedError();
@@ -394,6 +395,19 @@ export class FirebaseStorageService {
     const blob = await buildZip(selection, signal, onProgress);
     throwIfZipAborted(signal);
     saveBlob(blob, zipName);
+  }
+
+  // Regrouper des PDF, images et textes dans un seul PDF pour l'impression
+  async buildPrintBundle(
+    items: Array<{ path: string; name: string }>,
+    signal: AbortSignal,
+    onProgress: (progress: PrintProgress) => void
+  ): Promise<PrintBundle> {
+    const selection: PrintSelection[] = items.map((item) => ({
+      storagePath: this.getUserPath(item.path.replace(/^\/+/, '')),
+      name: item.name
+    }));
+    return await buildPrintBundle(selection, signal, onProgress);
   }
 
   // Obtenir l'URL de téléchargement direct
